@@ -120,6 +120,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(recovered.settings["scan_start"], 5555)
         self.assertTrue(list(self.data_dir.glob("config.corrupt-*.json")))
 
+    def test_scrcpy_arg_history_and_favorites(self) -> None:
+        self.store.remember_args("--max-fps=60")
+        self.store.remember_args("--max-size=1920")
+        self.store.remember_args("--max-fps=60")
+        self.assertEqual(
+            self.store.settings["arg_history"][:2],
+            ["--max-fps=60", "--max-size=1920"],
+        )
+        self.store.set_args_favorite("--max-fps=60", True)
+        self.assertEqual(self.store.settings["arg_favorites"], ["--max-fps=60"])
+        self.store.set_args_favorite("--max-fps=60", False)
+        self.assertEqual(self.store.settings["arg_favorites"], [])
+
     def test_snapshot_roundtrip(self) -> None:
         self.store.add_tool(
             {

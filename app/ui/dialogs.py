@@ -191,6 +191,40 @@ def inline_note(text: str) -> QFrame:
     return frame
 
 
+def args_preset_combo(
+    history: list[str],
+    favorites: list[str],
+    target: QTextEdit,
+    custom_check: QCheckBox | None = None,
+) -> QComboBox:
+    """Small reusable history/favorite selector for scrcpy args editors."""
+    combo = QComboBox()
+    combo.setObjectName("ArgsPresetCombo")
+    entries: list[tuple[str, str]] = []
+    for value in favorites:
+        if value and value not in [item[0] for item in entries]:
+            entries.append((value, f"★  {value}"))
+    for value in history:
+        if value and value not in [item[0] for item in entries]:
+            entries.append((value, f"最近  {value}"))
+    for value, label in entries:
+        combo.addItem(label, value)
+    if not entries:
+        combo.addItem("暂无历史参数，保存一次后会出现", "")
+        combo.setEnabled(False)
+
+    def apply_preset(index: int) -> None:
+        value = str(combo.itemData(index) or "")
+        if not value:
+            return
+        target.setPlainText(value)
+        if custom_check is not None:
+            custom_check.setChecked(True)
+
+    combo.activated.connect(apply_preset)
+    return combo
+
+
 class ConfirmDialog(AppDialog):
     def __init__(
         self,
@@ -254,11 +288,18 @@ class ConfirmDialog(AppDialog):
 
 
 class VersionDialog(AppDialog):
-    def __init__(self, tool: dict[str, Any], parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        tool: dict[str, Any],
+        parent: QWidget | None = None,
+        *,
+        history: list[str] | None = None,
+        favorites: list[str] | None = None,
+    ) -> None:
         super().__init__(
-            "修改版本标签",
-            "自动识别来自 scrcpy --version；也可以使用自定义标签区分不同构建。",
-            width=460,
+            "修改版本标签与参数",
+            "自动识别来自 scrcpy --version；也可以使用自定义标签区分不同构建，并为该版本设置默认出流参数。",
+            width=500,
             parent=parent,
         )
         self.auto_check = QCheckBox("自动使用检测到的版本")
@@ -281,6 +322,31 @@ class VersionDialog(AppDialog):
         self.body_layout.addWidget(
             inline_note(f"当前检测结果：{tool.get('detected_version', '未知版本')}")
         )
+        self.default_args = QTextEdit()
+        self.default_args.setPlainText(str(tool.get("default_args") or ""))
+        self.default_args.setFixedHeight(68)
+        self.default_args.setPlaceholderText("--max-size=1920 --video-bit-rate=8M")
+        self.body_layout.addWidget(
+            form_field(
+                "此版本默认参数",
+                self.default_args,
+                "使用该版本启动 scrcpy 时追加；终端单独设置的参数优先。",
+            )
+        )
+        self.args_presets = args_preset_combo(
+            history or [],
+            favorites or [],
+            self.default_args,
+        )
+        self.body_layout.addWidget(
+            form_field(
+                "历史 / 收藏参数",
+                self.args_presets,
+                "选择一项可填入上方参数框。",
+            )
+        )
+        self.favorite_args = QCheckBox("收藏这组参数")
+        self.body_layout.addWidget(self.favorite_args)
         self.error = self.add_error()
         self.add_footer_button("取消", slot=self.reject)
         save = self.add_footer_button("保存", kind="primary", slot=self._save)
@@ -294,9 +360,78 @@ class VersionDialog(AppDialog):
         self.accept()
 
     def value(self) -> dict[str, Any]:
+        result = {"default_args": self.default_args.toPlainText().strip()}
         if self.auto_check.isChecked():
-            return {"version_auto": True}
-        return {"version": self.version_input.text().strip()}
+            result["version_auto"] = True
+        else:
+            result["version"] = self.version_input.text().strip()
+        return result
+
+
+class ScrcpyArgsDialog(AppDialog):
+    """Configure scrcpy launch args for one terminal."""
+
+    def __init__(
+        self,
+        *,
+        custom: bool,
+        args: str,
+        version_args: str,
+        global_args: str,
+        history: list[str] | None = None,
+        favorites: list[str] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(
+            "当前终端投屏参数",
+            "只影响当前终端；修改后下一次连接/重连时生效。",
+            width=540,
+            parent=parent,
+        )
+        inherited = str(version_args or "").strip() or str(global_args or "").strip()
+        self.custom_check = QCheckBox("为此终端单独指定参数")
+        self.custom_check.setChecked(bool(custom))
+        self.args_input = QTextEdit()
+        self.args_input.setPlainText(str(args or ""))
+        self.args_input.setFixedHeight(96)
+        self.args_input.setPlaceholderText("--max-size=1920 --video-bit-rate=8M")
+        self.args_input.setEnabled(bool(custom))
+        self.custom_check.toggled.connect(self.args_input.setEnabled)
+        self.body_layout.addWidget(self.custom_check)
+        self.body_layout.addWidget(
+            form_field(
+                "附加参数",
+                self.args_input,
+                "留空表示使用空参数；不勾选则继承版本/全局参数。",
+            )
+        )
+        self.args_presets = args_preset_combo(
+            history or [],
+            favorites or [],
+            self.args_input,
+            self.custom_check,
+        )
+        self.body_layout.addWidget(
+            form_field(
+                "历史 / 收藏参数",
+                self.args_presets,
+                "选择一项会自动切换为“单独指定”。",
+            )
+        )
+        self.favorite_args = QCheckBox("收藏这组参数")
+        self.body_layout.addWidget(self.favorite_args)
+        self.body_layout.addWidget(
+            inline_note(
+                "继承的版本/全局参数："
+                + (inherited if inherited else "（空）")
+            )
+        )
+        self.add_footer_button("取消", slot=self.reject)
+        save = self.add_footer_button("保存", kind="primary", slot=self.accept)
+        save.setDefault(True)
+
+    def value(self) -> tuple[bool, str]:
+        return self.custom_check.isChecked(), self.args_input.toPlainText().strip()
 
 
 class AddNetworkDialog(AppDialog):
@@ -459,9 +594,9 @@ class ToolSettingsDialog(AppDialog):
         self.default_args.setPlaceholderText("--max-size=1920 --video-bit-rate=8M")
         layout2.addWidget(
             form_field(
-                "默认附加参数",
+                "全局默认参数",
                 self.default_args,
-                "会追加到每条 scrcpy 命令。参数是否可用取决于所选 scrcpy 版本。",
+                "会追加到没有版本/终端专用参数的 scrcpy 命令；终端设置优先于版本，版本优先于全局。",
             )
         )
         self.body_layout.addWidget(group2)

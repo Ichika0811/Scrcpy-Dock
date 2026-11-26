@@ -60,6 +60,7 @@ from .dialogs import (
     DownloadReleaseDialog,
     EditNetworkDialog,
     NetworkSettingsDialog,
+    ScrcpyArgsDialog,
     ToolSettingsDialog,
     VersionDialog,
 )
@@ -593,6 +594,7 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        self.setWindowIcon(app_icon())
         apply_dark_titlebar(self)
 
     # -------------------------------------------------------------- terminal
@@ -890,6 +892,30 @@ class MainWindow(QMainWindow):
                 self.toast("success", "已复制", command, duration=2200)
         elif action == "log":
             self.open_log(terminal_id)
+        elif action == "args":
+            dialog = ScrcpyArgsDialog(
+                custom=bool(snapshot.get("args_custom")),
+                args=str(snapshot.get("scrcpy_args") or ""),
+                version_args=str(snapshot.get("tool_default_args") or ""),
+                global_args=str(self.config.settings.get("default_args") or ""),
+                history=list(self.config.settings.get("arg_history") or []),
+                favorites=list(self.config.settings.get("arg_favorites") or []),
+                parent=self,
+            )
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                custom, args = dialog.value()
+                self.manager.set_scrcpy_args(terminal_id, args, custom)
+                if custom and args:
+                    self.config.remember_args(args)
+                    if dialog.favorite_args.isChecked():
+                        self.config.set_args_favorite(args, True)
+                self._update_page(terminal_id)
+                self.toast(
+                    "success",
+                    "投屏参数已保存",
+                    "下一次连接或重连当前终端时生效。",
+                    duration=2600,
+                )
         elif action == "reconnect":
             target = snapshot.get("target")
             if target:
@@ -1316,15 +1342,27 @@ class MainWindow(QMainWindow):
         tool = self.config.get_tool(tool_id)
         if not tool:
             return
-        dialog = VersionDialog(tool, self)
+        settings = self.config.settings
+        dialog = VersionDialog(
+            tool,
+            self,
+            history=list(settings.get("arg_history") or []),
+            favorites=list(settings.get("arg_favorites") or []),
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self.config.update_tool(tool_id, dialog.value())
+        values = dialog.value()
+        self.config.update_tool(tool_id, values)
+        default_args = str(values.get("default_args") or "").strip()
+        if default_args:
+            self.config.remember_args(default_args)
+            if dialog.favorite_args.isChecked():
+                self.config.set_args_favorite(default_args, True)
         self.refresh_tool_rail()
         self.refresh_tabs()
         if self.active_terminal_id:
             self._update_page(self.active_terminal_id)
-        self.toast("success", "版本标签已更新")
+        self.toast("success", "版本标签与参数已更新")
 
     def open_tool_folder(self, tool_id: str) -> None:
         tool = self.config.get_tool(tool_id)
@@ -1356,7 +1394,7 @@ class MainWindow(QMainWindow):
         action = color_menu.addAction("自定义颜色…")
         action.triggered.connect(lambda: self.pick_tool_color(tool_id))
         menu.addSeparator()
-        action = menu.addAction("修改版本标签")
+        action = menu.addAction("修改版本标签与参数")
         action.triggered.connect(lambda: self.edit_tool_version(tool_id))
         action = menu.addAction("重新检测版本")
         action.triggered.connect(lambda: self.rescan_tool(tool_id))

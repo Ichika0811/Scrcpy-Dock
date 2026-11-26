@@ -20,6 +20,7 @@ from ..parsers import (
     command_line,
     evaluate_adb_connect,
     make_target,
+    resolve_scrcpy_args,
     scrcpy_window_title,
     supports_window_title,
 )
@@ -66,6 +67,8 @@ class TerminalSession:
     pid: int | None = None
     command: str = ""
     adb_command: str = ""
+    scrcpy_args: str = ""
+    args_custom: bool = False
     working_directory: str = ""
     created_at: float = field(default_factory=time.time)
     started_at: float | None = None
@@ -202,6 +205,9 @@ class TerminalManager(QObject):
             "shell_cwd": session.shell_cwd or session.working_directory,
             "command": session.command,
             "adb_command": session.adb_command,
+            "scrcpy_args": session.scrcpy_args,
+            "args_custom": session.args_custom,
+            "tool_default_args": (tool or {}).get("default_args", ""),
             "working_directory": session.working_directory,
             "created_at": session.created_at,
             "started_at": session.started_at,
@@ -677,7 +683,12 @@ class TerminalManager(QObject):
             args = build_scrcpy_args(
                 session.target_serial(),
                 window_title=window_title,
-                extra_args=settings.get("default_args", ""),
+                extra_args=resolve_scrcpy_args(
+                    custom=session.args_custom,
+                    terminal_args=session.scrcpy_args,
+                    version_args=str(tool.get("default_args") or ""),
+                    global_args=str(settings.get("default_args") or ""),
+                ),
             )
         except ValueError as exc:
             self._fail(session, str(exc))
@@ -921,6 +932,16 @@ class TerminalManager(QObject):
         session = self.require(terminal_id)
         session.lines.clear()
         self._append(session, "system", "终端输出已清空。")
+        self._emit_updated(session)
+
+    def set_scrcpy_args(self, terminal_id: str, args: str, custom: bool) -> None:
+        session = self.require(terminal_id)
+        session.scrcpy_args = str(args or "")[:8000]
+        session.args_custom = bool(custom)
+        if session.args_custom:
+            self._append(session, "meta", "当前终端已设置独立 scrcpy 参数，下次启动生效。")
+        else:
+            self._append(session, "meta", "当前终端将继承版本/全局 scrcpy 参数。")
         self._emit_updated(session)
 
     def dismiss(self, terminal_id: str) -> None:

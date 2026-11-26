@@ -15,6 +15,7 @@ from app.parsers import (
     parse_arg_string,
     parse_mdns_services,
     quote_arg,
+    resolve_scrcpy_args,
     scrcpy_window_title,
     supports_window_title,
 )
@@ -51,6 +52,35 @@ class ParserTests(unittest.TestCase):
         self.assertIn("--max-fps=60", args)
         self.assertNotIn("--adb", " ".join(args))
         self.assertEqual(quote_arg("a b"), '"a b"')
+
+    def test_scrcpy_args_precedence(self) -> None:
+        self.assertEqual(
+            resolve_scrcpy_args(
+                custom=True,
+                terminal_args="--max-size=1080",
+                version_args="--max-fps=30",
+                global_args="--no-audio",
+            ),
+            "--max-size=1080",
+        )
+        self.assertEqual(
+            resolve_scrcpy_args(
+                custom=False,
+                terminal_args="--max-size=1080",
+                version_args="--max-fps=30",
+                global_args="--no-audio",
+            ),
+            "--max-fps=30",
+        )
+        self.assertEqual(
+            resolve_scrcpy_args(
+                custom=False,
+                terminal_args="",
+                version_args="",
+                global_args="--no-audio",
+            ),
+            "--no-audio",
+        )
 
     def test_hosts_and_ports(self) -> None:
         self.assertTrue(is_valid_host("192.168.1.5"))

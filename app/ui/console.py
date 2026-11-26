@@ -447,6 +447,7 @@ class TerminalPanel(QWidget):
         self.copy_button = self._make_action("copy", "copy", "复制当前命令")
         self.clear_button = self._make_action("clear", "clear", "清空终端输出")
         self.log_button = self._make_action("log", "log", "打开终端日志")
+        self.args_button = self._make_action("settings", "args", "当前终端投屏参数")
         self.stop_button = self._make_action(
             "stop", "stop", "停止当前投屏", danger=True
         )
@@ -456,6 +457,7 @@ class TerminalPanel(QWidget):
         header_layout.addWidget(self.copy_button)
         header_layout.addWidget(self.clear_button)
         header_layout.addWidget(self.log_button)
+        header_layout.addWidget(self.args_button)
         header_layout.addWidget(self.stop_button)
         header_layout.addWidget(self.reconnect_button)
 

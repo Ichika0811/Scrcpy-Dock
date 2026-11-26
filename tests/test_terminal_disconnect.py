@@ -41,6 +41,17 @@ class DeviceDisconnectMessageTests(unittest.TestCase):
             self.assertFalse(manager.is_active_id(terminal_id))
             manager.dismiss(terminal_id)
 
+    def test_terminal_scrcpy_args_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config = ConfigStore(Path(temp))
+            manager = TerminalManager(config, AdbService(config))
+            terminal_id = manager.create(None)
+            manager.set_scrcpy_args(terminal_id, "--max-fps=60", True)
+            snapshot = manager.snapshot(terminal_id)
+            self.assertTrue(snapshot["args_custom"])
+            self.assertEqual(snapshot["scrcpy_args"], "--max-fps=60")
+            manager.dismiss(terminal_id)
+
 
 if __name__ == "__main__":
     unittest.main()

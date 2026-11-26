@@ -115,6 +115,21 @@ def build_scrcpy_args(
     return args
 
 
+def resolve_scrcpy_args(
+    *,
+    custom: bool,
+    terminal_args: str,
+    version_args: str,
+    global_args: str,
+) -> str:
+    """Pick launch args: terminal override > version default > global default."""
+    if custom:
+        return str(terminal_args or "")
+    if str(version_args or "").strip():
+        return str(version_args)
+    return str(global_args or "")
+
+
 def supports_window_title(version: str) -> bool:
     match = re.match(r"^(\d+)\.(\d+)", version or "")
     if not match:

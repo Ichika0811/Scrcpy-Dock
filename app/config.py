@@ -54,6 +54,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "max_terminal_lines": 5000,
     "log_retention_days": 14,
     "log_max_total_mb": 100,
+    "arg_history": [],
+    "arg_favorites": [],
     "default_args": "",
 }
 
@@ -93,6 +95,17 @@ def re_clean(value: Any) -> str:
     return "".join(character for character in text if ord(character) >= 32).strip()
 
 
+def _clean_arg_list(value: Any, limit: int = 20) -> list[str]:
+    result: list[str] = []
+    for item in value or []:
+        text = str(item or "").strip()[:8000]
+        if text and text not in result:
+            result.append(text)
+        if len(result) >= limit:
+            break
+    return result
+
+
 def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     data = {**DEFAULT_SETTINGS, **(raw or {})}
     start = _clamp(data.get("scan_start"), 5555, 1, 65535)
@@ -112,6 +125,8 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         "max_terminal_lines": _clamp(data.get("max_terminal_lines"), 5000, 500, 20000),
         "log_retention_days": _clamp(data.get("log_retention_days"), 14, 1, 365),
         "log_max_total_mb": _clamp(data.get("log_max_total_mb"), 100, 10, 2048),
+        "arg_history": _clean_arg_list(data.get("arg_history"), 20),
+        "arg_favorites": _clean_arg_list(data.get("arg_favorites"), 30),
         "default_args": str(data.get("default_args") or "")[:8000],
     }
 
@@ -131,6 +146,7 @@ def normalize_tool(raw: dict[str, Any]) -> dict[str, Any] | None:
         "detected_version": detected or "未知版本",
         "version_auto": version_auto,
         "version_raw": str(raw.get("version_raw") or "")[:2000],
+        "default_args": str(raw.get("default_args") or "")[:8000],
         "color": clean_tool_color(raw.get("color")),
         "favorite": bool(raw.get("favorite")),
         "favorite_at": float(raw.get("favorite_at") or 0),
@@ -331,6 +347,7 @@ class ConfigStore:
             "detected_version": detected,
             "version_auto": True,
             "version_raw": str(info.get("version_raw") or "")[:2000],
+            "default_args": str(info.get("default_args") or "")[:8000],
             "color": TOOL_COLORS[len(self.data["tools"]) % len(TOOL_COLORS)],
             "favorite": False,
             "favorite_at": 0.0,
@@ -364,6 +381,8 @@ class ConfigStore:
                 target["version"] = target["detected_version"]
         if "version_raw" in patch:
             target["version_raw"] = str(patch["version_raw"] or "")[:2000]
+        if "default_args" in patch:
+            target["default_args"] = str(patch["default_args"] or "")[:8000]
         if "adb_path" in patch:
             target["adb_path"] = str(patch["adb_path"] or "")
         if "color" in patch:
@@ -659,6 +678,33 @@ class ConfigStore:
         self.data["settings"] = normalize_settings({**self.data["settings"], **patch})
         self.save()
         return copy.deepcopy(self.data["settings"])
+
+    def remember_args(self, args: str) -> None:
+        text = str(args or "").strip()[:8000]
+        if not text:
+            return
+        history = [
+            text,
+            *[
+                item
+                for item in self.data["settings"].get("arg_history", [])
+                if item != text
+            ],
+        ][:20]
+        self.update_settings({"arg_history": history})
+
+    def set_args_favorite(self, args: str, favorite: bool = True) -> None:
+        text = str(args or "").strip()[:8000]
+        if not text:
+            return
+        favorites = [
+            item
+            for item in self.data["settings"].get("arg_favorites", [])
+            if item != text
+        ]
+        if favorite:
+            favorites.insert(0, text)
+        self.update_settings({"arg_favorites": favorites[:30]})
 
     @property
     def window_state(self) -> dict[str, Any]:
